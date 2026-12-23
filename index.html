@@ -1,0 +1,983 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Snowflake Foundry</title>
+<meta name="claude:search" content="An interactive snowflake simulator that grows ice crystals live on a hexagonal grid from a field of water vapor. Pick a preset or tune diffusion, vapor density and growth with sliders, switch colour palettes, and collect finished flakes in a gallery. A night-sky crystal growth toy based on Reiter's cellular automaton model, like a generative art or science sandbox.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Merriweather+Sans:wght@300;400;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* ---------- Design tokens ---------- */
+:root {
+  --ch-font-primary: "Merriweather Sans", Arial, sans-serif;
+  --ch-font-weight-light: 300;
+  --ch-font-weight-regular: 400;
+  --ch-font-weight-semibold: 600;
+  --ch-font-weight-bold: 700;
+  --ch-font-weight-extrabold: 800;
+
+  --ch-text-xs: 0.75rem;
+  --ch-text-sm: 0.875rem;
+  --ch-text-md: 1rem;
+  --ch-text-lg: 1.125rem;
+  --ch-text-xl: 1.25rem;
+  --ch-text-2xl: 1.5rem;
+
+  --ch-line-tight: 1.2;
+  --ch-line-normal: 1.5;
+  --ch-line-loose: 1.7;
+  --ch-font-numeric: lining-nums tabular-nums;
+
+  --ch-gold: #e6ae03;
+  --ch-blue: #005ae8;
+  --ch-navy: #002d97;
+  --ch-yellow: #f1e321;
+  --ch-sky: #39afff;
+  --ch-azure: #1d84f4;
+  --ch-bronze: #bf8e02;
+  --ch-cobalt: #003fc0;
+  --ch-midnight: #001d66;
+  --ch-lilac: #ea96ff;
+  --ch-fuchsia: #bf3fd9;
+  --ch-wine: #81008a;
+
+  --ch-color-background: #ffffff;
+  --ch-color-surface: #ffffff;
+  --ch-color-border: #e5e7eb;
+
+  --ch-color-text-primary: var(--ch-navy);
+  --ch-color-text-secondary: var(--ch-blue);
+  --ch-color-text-muted: var(--ch-midnight);
+
+  --ch-color-action-primary: var(--ch-blue);
+  --ch-color-action-primary-hover: var(--ch-navy);
+  --ch-color-action-secondary: var(--ch-gold);
+
+  --ch-color-success: var(--ch-sky);
+  --ch-color-warning: var(--ch-yellow);
+  --ch-color-error: var(--ch-wine);
+
+  --ch-space-1: 0.25rem;
+  --ch-space-2: 0.5rem;
+  --ch-space-3: 0.75rem;
+  --ch-space-4: 1rem;
+  --ch-space-5: 1.5rem;
+  --ch-space-6: 2rem;
+
+  --ch-radius-sm: 4px;
+  --ch-radius-md: 6px;
+  --ch-radius-lg: 8px;
+  --ch-border-width: 1px;
+
+  --ch-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --ch-shadow-md: 0 2px 6px rgba(0, 0, 0, 0.08);
+}
+
+/* ---------- Page: a fixed night scene in every theme ---------- */
+:root {
+  color-scheme: dark;
+  --bg: var(--ch-midnight);
+  --ink: var(--ch-color-surface);
+  --soft: var(--ch-sky);
+  --line: var(--ch-cobalt);
+  --accent: var(--ch-gold);
+}
+:root[data-theme="light"], :root[data-theme="dark"] { color-scheme: dark; }
+
+* { box-sizing: border-box; min-width: 0; }
+html, body { background: var(--bg); }
+body {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--ch-font-primary);
+  font-weight: var(--ch-font-weight-regular);
+  font-size: var(--ch-text-md);
+  line-height: var(--ch-line-normal);
+  font-variant-numeric: var(--ch-font-numeric);
+  overflow-x: clip;
+}
+.band {
+  padding-block: clamp(20px, 3vw, 48px);
+  padding-left: max(5vw, 16px, env(safe-area-inset-left, 0px));
+  padding-right: max(5vw, 16px, env(safe-area-inset-right, 0px));
+}
+.wrap { max-width: 1240px; margin: 0 auto; }
+
+h1, h2, h3 { margin: 0; font-weight: var(--ch-font-weight-bold); line-height: 1.05; }
+h1 { font-size: clamp(2rem, 4.4vw, 3.25rem); }
+h2 { font-size: clamp(1.5rem, 2.6vw, 2rem); margin-bottom: var(--ch-space-4); }
+h3 { font-size: var(--ch-text-lg); font-weight: var(--ch-font-weight-semibold); margin-bottom: var(--ch-space-2); line-height: var(--ch-line-tight); }
+p { margin: 0; }
+
+/* ---------- Header ---------- */
+.top { padding-bottom: 0; }
+.top .wrap { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--ch-space-3) var(--ch-space-6); }
+.top p { color: var(--soft); max-width: 52ch; font-size: var(--ch-text-lg); }
+
+/* ---------- Stage: crystal + controls ---------- */
+.stage { display: grid; gap: var(--ch-space-6); align-items: start; }
+@media (min-width: 860px) {
+  .stage { grid-template-columns: minmax(0, 1.35fr) minmax(300px, 1fr); }
+}
+.chamber { margin: 0; display: grid; gap: var(--ch-space-3); justify-items: center; }
+#flake {
+  display: block;
+  width: 100%;
+  max-width: 680px;
+  aspect-ratio: 1;
+  height: auto;
+  background: var(--bg);
+}
+.caption { width: 100%; max-width: 680px; display: grid; gap: var(--ch-space-2); }
+.caption-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--ch-space-2) var(--ch-space-4); }
+#flakeName { font-weight: var(--ch-font-weight-semibold); font-size: var(--ch-text-lg); }
+#flakeId { color: var(--accent); font-weight: var(--ch-font-weight-semibold); }
+.stats { display: flex; flex-wrap: wrap; gap: var(--ch-space-1) var(--ch-space-4); color: var(--soft); font-size: var(--ch-text-sm); }
+.meter { height: 6px; background: var(--ch-navy); border-radius: var(--ch-radius-sm); overflow: hidden; }
+#meterFill { height: 100%; width: 0; background: var(--accent); }
+#status { font-size: var(--ch-text-sm); color: var(--ink); min-height: 1.5em; }
+
+.panel { display: grid; gap: var(--ch-space-5); }
+.group { display: grid; gap: var(--ch-space-2); }
+.label { font-weight: var(--ch-font-weight-semibold); font-size: var(--ch-text-sm); color: var(--soft); }
+
+.chips { display: flex; flex-wrap: wrap; gap: var(--ch-space-2); }
+button {
+  font: inherit;
+  font-weight: var(--ch-font-weight-semibold);
+  font-size: var(--ch-text-sm);
+  min-height: 44px;
+  padding: var(--ch-space-2) var(--ch-space-4);
+  border-radius: var(--ch-radius-md);
+  border: var(--ch-border-width) solid var(--line);
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+button:hover { background: var(--ch-navy); border-color: var(--ch-azure); }
+button:focus-visible, input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+button[aria-pressed="true"] { background: var(--ch-cobalt); border-color: var(--ch-sky); }
+
+.actions { display: flex; flex-wrap: wrap; gap: var(--ch-space-2); }
+.primary {
+  background: var(--ch-color-action-primary);
+  border-color: var(--ch-color-action-primary);
+  font-size: var(--ch-text-md);
+  padding-inline: var(--ch-space-5);
+}
+.primary:hover { background: var(--ch-azure); border-color: var(--ch-azure); }
+
+.slider { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 var(--ch-space-3); }
+.slider label { font-weight: var(--ch-font-weight-semibold); font-size: var(--ch-text-sm); }
+.slider output { font-size: var(--ch-text-sm); color: var(--accent); font-weight: var(--ch-font-weight-semibold); }
+.slider small { grid-column: 1 / -1; color: var(--soft); font-size: var(--ch-text-xs); line-height: var(--ch-line-normal); }
+.slider input { grid-column: 1 / -1; width: 100%; height: 32px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+
+.swatch { display: inline-flex; align-items: center; gap: var(--ch-space-2); }
+.dots { display: inline-flex; }
+.dots i { width: 12px; height: 12px; border-radius: 50%; margin-right: -3px; border: 1px solid var(--bg); }
+
+/* ---------- Gallery ---------- */
+.gallery { background: var(--ch-navy); }
+.gallery-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--ch-space-3); margin-bottom: var(--ch-space-4); }
+.gallery-head h2 { margin: 0; }
+.gallery-head .actions button:hover { background: var(--ch-cobalt); }
+#strip {
+  display: flex;
+  gap: var(--ch-space-4);
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  padding-bottom: var(--ch-space-3);
+}
+.thumb {
+  flex: none;
+  scroll-snap-align: start;
+  width: 164px;
+  padding: var(--ch-space-2);
+  display: grid;
+  gap: var(--ch-space-2);
+  text-align: left;
+  background: var(--ch-midnight);
+  border-color: var(--ch-midnight);
+}
+.thumb:hover { background: var(--ch-midnight); border-color: var(--ch-sky); }
+.thumb img { width: 100%; aspect-ratio: 1; display: block; border-radius: var(--ch-radius-sm); }
+.thumb span { font-size: var(--ch-text-xs); font-weight: var(--ch-font-weight-regular); color: var(--soft); }
+.thumb strong { font-size: var(--ch-text-sm); }
+#empty { color: var(--ch-color-surface); max-width: 60ch; }
+
+/* ---------- How it works ---------- */
+.rules { display: grid; gap: var(--ch-space-5) var(--ch-space-6); grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); }
+.rules p, .note { color: var(--ink); line-height: var(--ch-line-loose); max-width: 62ch; }
+.rules h3 { color: var(--accent); }
+.note { margin-top: var(--ch-space-6); color: var(--soft); }
+footer { color: var(--soft); font-size: var(--ch-text-sm); padding-top: 0; }
+footer a { color: var(--ink); }
+footer a:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  #strip { scroll-behavior: auto; }
+}
+</style>
+
+<header class="band top">
+  <div class="wrap">
+    <h1>Snowflake Foundry</h1>
+    <p>Grow ice crystals from a sky of water vapor, one hexagonal cell at a time. No two come out quite alike.</p>
+  </div>
+</header>
+
+<main class="band">
+  <div class="wrap stage">
+    <figure class="chamber">
+      <canvas id="flake" width="720" height="720" role="img" aria-label="A snowflake growing in a hexagonal chamber"></canvas>
+      <figcaption class="caption">
+        <div class="caption-row">
+          <span id="flakeName">Fernlike dendrite</span>
+          <span id="flakeId">Flake 00000</span>
+        </div>
+        <div class="meter" aria-hidden="true"><div id="meterFill"></div></div>
+        <div class="caption-row">
+          <div class="stats">
+            <span>Steps <b id="statSteps">0</b></span>
+            <span>Ice cells <b id="statIce">1</b></span>
+            <span>Grown <b id="statGrown">0%</b></span>
+          </div>
+          <span id="status" role="status">Growing…</span>
+        </div>
+      </figcaption>
+    </figure>
+
+    <section class="panel" aria-label="Crystal controls">
+      <div class="actions">
+        <button id="btnNew" class="primary" type="button">Grow another</button>
+        <button id="btnPause" type="button">Pause</button>
+        <button id="btnSurprise" type="button">Surprise me</button>
+      </div>
+
+      <div class="group">
+        <span class="label" id="presetLabel">Crystal habit</span>
+        <div class="chips" id="presets" role="group" aria-labelledby="presetLabel"></div>
+      </div>
+
+      <div class="group">
+        <div class="slider">
+          <label for="inAlpha">Diffusion (α)</label><output id="outAlpha" for="inAlpha"></output>
+          <input id="inAlpha" type="range" min="0.1" max="3" step="0.01">
+          <small>How freely vapor drifts toward the crystal.</small>
+        </div>
+        <div class="slider">
+          <label for="inBeta">Vapor density (β)</label><output id="outBeta" for="inBeta"></output>
+          <input id="inBeta" type="range" min="0.2" max="0.95" step="0.01">
+          <small>How humid the surrounding sky is. Wetter skies make fuller plates.</small>
+        </div>
+        <div class="slider">
+          <label for="inGamma">Deposition (γ)</label><output id="outGamma" for="inGamma"></output>
+          <input id="inGamma" type="range" min="0" max="1000" step="1">
+          <small>Extra vapor settling on the edges each step. Higher fills in the gaps.</small>
+        </div>
+        <div class="slider">
+          <label for="inNoise">Imperfection</label><output id="outNoise" for="inNoise"></output>
+          <input id="inNoise" type="range" min="0" max="0.03" step="0.001">
+          <small>Tiny random ripples in the air. Zero gives perfect symmetry.</small>
+        </div>
+      </div>
+
+      <div class="group">
+        <span class="label" id="paletteLabel">Light</span>
+        <div class="chips" id="palettes" role="group" aria-labelledby="paletteLabel"></div>
+      </div>
+
+      <div class="group">
+        <span class="label" id="speedLabel">Speed</span>
+        <div class="chips" id="speeds" role="group" aria-labelledby="speedLabel"></div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<section class="band gallery" aria-labelledby="galleryTitle">
+  <div class="wrap">
+    <div class="gallery-head">
+      <h2 id="galleryTitle">Your flakes</h2>
+      <div class="actions">
+        <button id="btnPrev" type="button" aria-label="Scroll gallery left">Previous</button>
+        <button id="btnNext" type="button" aria-label="Scroll gallery right">Next</button>
+        <button id="btnClear" type="button">Clear</button>
+      </div>
+    </div>
+    <p id="empty">Every flake that finishes growing lands here. Select one to grow it again exactly.</p>
+    <div id="strip" tabindex="0" aria-label="Finished snowflakes"></div>
+  </div>
+</section>
+
+<section class="band" aria-labelledby="howTitle">
+  <div class="wrap">
+    <h2 id="howTitle">How a flake grows</h2>
+    <div class="rules">
+      <div>
+        <h3>Ice claims its neighbours</h3>
+        <p>Every hexagonal cell holds some water. Once a cell reaches 1 it turns to ice, and any cell touching ice starts collecting water for itself instead of passing it on.</p>
+      </div>
+      <div>
+        <h3>Vapor drifts in</h3>
+        <p>Everywhere else, vapor spreads evenly between neighbours. The darker halo around the crystal is air the ice has already drained, so the arm tips, which reach the wetter air first, grow fastest.</p>
+      </div>
+      <div>
+        <h3>The sky keeps giving</h3>
+        <p>Cells next to the ice also gain a little extra vapor each step. That small push decides whether you get lacy ferns or solid plates.</p>
+      </div>
+    </div>
+    <p class="note">Colour shows age. The oldest ice at the core glows brightest and the newest growth at the tips is deepest. The rules are the same in every direction, so all six arms grow in step unless imperfection gives the air a slight wobble, which is the reason no two real snowflakes match.</p>
+  </div>
+</section>
+
+<footer class="band">
+  <div class="wrap">
+    <p>Based on Clifford A. Reiter, “A local cellular model for snow crystal growth,” <i>Chaos, Solitons &amp; Fractals</i>, 2005. Made by Claude for the holidays.</p>
+  </div>
+</footer>
+
+<script src="sim.js"></script>
+<script>
+{
+  'use strict';
+
+  /* ===================== Configuration ===================== */
+
+  const RADIUS = 150;              // hex radius of the growth chamber, in cells
+  const CANVAS_SIZE = 720;         // internal canvas resolution in pixels
+  const SQRT3_2 = Math.sqrt(3) / 2;
+  const STORAGE_KEY = 'snowflake-foundry-gallery-v1';
+  const GALLERY_LIMIT = 16;
+  const GAMMA_MIN_LOG = -5;        // gamma slider spans 10^-5 ...
+  const GAMMA_MAX_LOG = Math.log10(0.05); // ... to 0.05
+
+  // Parameter sets chosen by growing candidates and keeping the distinct habits.
+  const PRESETS = [
+    { id: 'fern',     name: 'Fernlike dendrite', alpha: 2.03, beta: 0.40, gamma: 0.0001 },
+    { id: 'classic',  name: 'Classic star',      alpha: 1.00, beta: 0.40, gamma: 0.001 },
+    { id: 'feather',  name: 'Feathered star',    alpha: 0.40, beta: 0.60, gamma: 0.0005 },
+    { id: 'broad',    name: 'Broad branches',    alpha: 2.50, beta: 0.35, gamma: 0.002 },
+    { id: 'sectored', name: 'Sectored star',     alpha: 2.00, beta: 0.30, gamma: 0.008 },
+    { id: 'stellar',  name: 'Stellar plate',     alpha: 1.00, beta: 0.60, gamma: 0.01 },
+    { id: 'plate',    name: 'Hexagonal plate',   alpha: 1.00, beta: 0.30, gamma: 0.05 },
+    { id: 'simple',   name: 'Simple star',       alpha: 1.00, beta: 0.80, gamma: 0.002 },
+  ];
+
+  // Colour ramps use brand tokens only, ordered from newest ice (tips) to oldest (core).
+  const PALETTES = [
+    { id: 'ice',    name: 'Ice',    stops: ['--ch-azure', '--ch-sky', '--ch-color-surface'] },
+    { id: 'gold',   name: 'Candle', stops: ['--ch-bronze', '--ch-gold', '--ch-yellow', '--ch-color-surface'] },
+    { id: 'aurora', name: 'Aurora', stops: ['--ch-fuchsia', '--ch-lilac', '--ch-color-surface'] },
+  ];
+
+  // Milliseconds of simulation per animation frame.
+  const SPEEDS = [
+    { id: 'gentle', name: 'Gentle', budget: 1.5 },
+    { id: 'brisk',  name: 'Brisk',  budget: 8 },
+    { id: 'instant', name: 'Instant', budget: 40 },
+  ];
+
+  /* ===================== Element lookup ===================== */
+
+  function byId(id) {
+    const element = document.getElementById(id);
+    if (!element) {
+      throw new Error('Missing page element #' + id);
+    }
+    return element;
+  }
+
+  const els = {
+    canvas: byId('flake'),
+    name: byId('flakeName'),
+    id: byId('flakeId'),
+    meter: byId('meterFill'),
+    steps: byId('statSteps'),
+    ice: byId('statIce'),
+    grown: byId('statGrown'),
+    status: byId('status'),
+    btnNew: byId('btnNew'),
+    btnPause: byId('btnPause'),
+    btnSurprise: byId('btnSurprise'),
+    presets: byId('presets'),
+    palettes: byId('palettes'),
+    speeds: byId('speeds'),
+    inAlpha: byId('inAlpha'),
+    inBeta: byId('inBeta'),
+    inGamma: byId('inGamma'),
+    inNoise: byId('inNoise'),
+    outAlpha: byId('outAlpha'),
+    outBeta: byId('outBeta'),
+    outGamma: byId('outGamma'),
+    outNoise: byId('outNoise'),
+    strip: byId('strip'),
+    empty: byId('empty'),
+    btnPrev: byId('btnPrev'),
+    btnNext: byId('btnNext'),
+    btnClear: byId('btnClear'),
+  };
+
+  /* ===================== Colour helpers ===================== */
+
+  // Reads a CSS custom property and returns [r, g, b].
+  function tokenRgb(tokenName) {
+    const raw = getComputedStyle(document.documentElement).getPropertyValue(tokenName).trim();
+    const match = /^#([0-9a-f]{6})$/i.exec(raw);
+    if (!match) {
+      throw new Error('Colour token ' + tokenName + ' is not a 6-digit hex value (got "' + raw + '").');
+    }
+    const value = parseInt(match[1], 16);
+    return [(value >> 16) & 255, (value >> 8) & 255, value & 255];
+  }
+
+  // Packs RGBA into one 32-bit pixel (ImageData is little-endian: ABGR in memory order).
+  function packPixel(r, g, b) {
+    return ((255 << 24) | (b << 16) | (g << 8) | r) >>> 0;
+  }
+
+  // Builds a lookup table of `size` pixels blending evenly through the given colours.
+  function buildRamp(colours, size) {
+    const table = new Uint32Array(size);
+    const segments = colours.length - 1;
+    for (let i = 0; i < size; i++) {
+      const position = (i / (size - 1)) * segments;
+      const segment = Math.min(segments - 1, Math.floor(position));
+      const t = position - segment;
+      const from = colours[segment];
+      const to = colours[segment + 1];
+      const r = Math.round(from[0] + (to[0] - from[0]) * t);
+      const g = Math.round(from[1] + (to[1] - from[1]) * t);
+      const b = Math.round(from[2] + (to[2] - from[2]) * t);
+      table[i] = packPixel(r, g, b);
+    }
+    return table;
+  }
+
+  const ICE_LEVELS = 256;
+  const VAPOR_LEVELS = 64;
+  // Drained air is midnight, untouched humid air is navy.
+  const vaporRamp = buildRamp([tokenRgb('--ch-midnight'), tokenRgb('--ch-navy')], VAPOR_LEVELS);
+  const iceRamps = {};
+  for (const palette of PALETTES) {
+    iceRamps[palette.id] = buildRamp(palette.stops.map(tokenRgb), ICE_LEVELS);
+  }
+
+  /* ===================== State ===================== */
+
+  const state = {
+    params: { alpha: 2.03, beta: 0.4, gamma: 0.0001, noise: 0.006 },
+    presetId: 'fern',
+    paletteId: 'ice',
+    speedId: 'brisk',
+    seed: 1,
+    running: false,
+    paused: false,
+    recorded: false,
+    gallery: [],
+  };
+
+  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    state.speedId = 'instant';
+  }
+
+  function newSeed() {
+    return Math.floor(Math.random() * 99999) + 1;
+  }
+
+  function presetById(id) {
+    for (const preset of PRESETS) {
+      if (preset.id === id) {
+        return preset;
+      }
+    }
+    return null;
+  }
+
+  function currentName() {
+    const preset = presetById(state.presetId);
+    return preset ? preset.name : 'Custom crystal';
+  }
+
+  /* ===================== Simulation + pixel map ===================== */
+
+  if (!window.FlakeSim || typeof window.FlakeSim.Simulation !== 'function') {
+    els.status.textContent = 'The simulation script failed to load. Try reloading the page.';
+    throw new Error('sim.js did not load.');
+  }
+
+  const sim = new window.FlakeSim.Simulation(RADIUS);
+  const context = els.canvas.getContext('2d');
+  if (!context) {
+    els.status.textContent = 'This browser cannot draw on a canvas.';
+    throw new Error('2D canvas context unavailable.');
+  }
+  const image = context.createImageData(CANVAS_SIZE, CANVAS_SIZE);
+  const pixels = new Uint32Array(image.data.buffer);
+
+  // For every canvas pixel inside the chamber, remember which hex cell it shows.
+  // The grid is turned 90° so one pair of arms points straight up and down.
+  const visiblePixels = [];
+  const visibleCells = [];
+  (function buildPixelMap() {
+    const half = CANVAS_SIZE / 2;
+    const scale = (half - 6) / (RADIUS + 0.5);
+    for (let py = 0; py < CANVAS_SIZE; py++) {
+      for (let px = 0; px < CANVAS_SIZE; px++) {
+        const worldX = (py + 0.5 - half) / scale;
+        const worldY = (px + 0.5 - half) / scale;
+        const r = worldY / SQRT3_2;
+        const q = worldX - r / 2;
+
+        // Round fractional axial coordinates to the nearest hex (cube rounding).
+        const x = q;
+        const z = r;
+        const y = -x - z;
+        let rx = Math.round(x);
+        let ry = Math.round(y);
+        let rz = Math.round(z);
+        const dx = Math.abs(rx - x);
+        const dy = Math.abs(ry - y);
+        const dz = Math.abs(rz - z);
+        if (dx > dy && dx > dz) {
+          rx = -ry - rz;
+        } else if (dy <= dz) {
+          rz = -rx - ry;
+        }
+
+        if (window.FlakeSim.hexDistance(rx, rz) > RADIUS) {
+          continue;
+        }
+        visiblePixels.push(py * CANVAS_SIZE + px);
+        visibleCells.push((rz + sim.center) * sim.size + (rx + sim.center));
+      }
+    }
+  })();
+  const pixelIndex = Int32Array.from(visiblePixels);
+  const cellIndex = Int32Array.from(visibleCells);
+
+  function render() {
+    const ramp = iceRamps[state.paletteId];
+    const steps = Math.max(1, sim.stepCount);
+    const beta = sim.params.beta;
+    const s = sim.s;
+    const frozen = sim.frozen;
+    const frozenAt = sim.frozenAt;
+
+    for (let i = 0; i < pixelIndex.length; i++) {
+      const k = cellIndex[i];
+      let colour;
+      if (frozen[k]) {
+        // Age 1 = frozen at the start (core), age 0 = frozen just now (tip).
+        const age = (steps - frozenAt[k]) / steps;
+        colour = ramp[Math.min(ICE_LEVELS - 1, Math.floor(age * ICE_LEVELS))];
+      } else {
+        const fullness = Math.max(0, Math.min(1, s[k] / beta));
+        colour = vaporRamp[Math.min(VAPOR_LEVELS - 1, Math.floor(fullness * VAPOR_LEVELS))];
+      }
+      pixels[pixelIndex[i]] = colour;
+    }
+    context.putImageData(image, 0, 0);
+  }
+
+  /* ===================== Growth loop ===================== */
+
+  let frameHandle = 0;
+
+  function speedBudget() {
+    for (const speed of SPEEDS) {
+      if (speed.id === state.speedId) {
+        return speed.budget;
+      }
+    }
+    return SPEEDS[1].budget;
+  }
+
+  function frame() {
+    frameHandle = 0;
+    if (!state.running || state.paused) {
+      return;
+    }
+    const budget = speedBudget();
+    const started = performance.now();
+    do {
+      sim.step();
+    } while (!sim.done && performance.now() - started < budget);
+
+    render();
+    updateStats();
+
+    if (sim.done) {
+      finish();
+    } else {
+      frameHandle = requestAnimationFrame(frame);
+    }
+  }
+
+  function startLoop() {
+    if (!frameHandle) {
+      frameHandle = requestAnimationFrame(frame);
+    }
+  }
+
+  function grow(options) {
+    const keepSeed = options && options.keepSeed;
+    if (!keepSeed) {
+      state.seed = newSeed();
+    }
+    try {
+      sim.reset(state.params, state.seed);
+    } catch (error) {
+      els.status.textContent = 'Could not start: ' + error.message;
+      state.running = false;
+      return;
+    }
+    state.running = true;
+    state.paused = false;
+    state.recorded = false;
+    els.btnPause.textContent = 'Pause';
+    els.btnPause.disabled = false;
+    els.name.textContent = currentName();
+    els.id.textContent = 'Flake ' + String(state.seed).padStart(5, '0');
+    els.status.textContent = 'Growing…';
+    render();
+    updateStats();
+    startLoop();
+  }
+
+  function finish() {
+    state.running = false;
+    els.btnPause.disabled = true;
+    const reason = sim.stepCount >= sim.maxSteps ? 'Growth stalled' : 'Finished';
+    els.status.textContent = reason + ' after ' + sim.stepCount.toLocaleString() + ' steps';
+    if (!state.recorded) {
+      state.recorded = true;
+      addToGallery();
+    }
+  }
+
+  function togglePause() {
+    if (!state.running) {
+      return;
+    }
+    state.paused = !state.paused;
+    els.btnPause.textContent = state.paused ? 'Resume' : 'Pause';
+    els.status.textContent = state.paused ? 'Paused' : 'Growing…';
+    if (!state.paused) {
+      startLoop();
+    }
+  }
+
+  function updateStats() {
+    const progress = sim.progress();
+    els.steps.textContent = sim.stepCount.toLocaleString();
+    els.ice.textContent = sim.frozenCount.toLocaleString();
+    els.grown.textContent = Math.round(progress * 100) + '%';
+    els.meter.style.width = (progress * 100).toFixed(1) + '%';
+  }
+
+  /* ===================== Controls ===================== */
+
+  function gammaToSlider(gamma) {
+    const position = (Math.log10(gamma) - GAMMA_MIN_LOG) / (GAMMA_MAX_LOG - GAMMA_MIN_LOG);
+    return Math.round(Math.max(0, Math.min(1, position)) * 1000);
+  }
+
+  function sliderToGamma(value) {
+    const position = Number(value) / 1000;
+    return Math.pow(10, GAMMA_MIN_LOG + position * (GAMMA_MAX_LOG - GAMMA_MIN_LOG));
+  }
+
+  function formatGamma(gamma) {
+    return gamma < 0.001 ? gamma.toExponential(1) : gamma.toFixed(4);
+  }
+
+  function syncSliders() {
+    els.inAlpha.value = state.params.alpha;
+    els.inBeta.value = state.params.beta;
+    els.inGamma.value = gammaToSlider(state.params.gamma);
+    els.inNoise.value = state.params.noise;
+    syncOutputs();
+  }
+
+  function syncOutputs() {
+    els.outAlpha.textContent = state.params.alpha.toFixed(2);
+    els.outBeta.textContent = state.params.beta.toFixed(2);
+    els.outGamma.textContent = formatGamma(state.params.gamma);
+    els.outNoise.textContent = state.params.noise.toFixed(3);
+  }
+
+  function setPressed(container, activeId) {
+    for (const button of container.querySelectorAll('button')) {
+      button.setAttribute('aria-pressed', button.dataset.id === activeId ? 'true' : 'false');
+    }
+  }
+
+  function makeButton(id, text) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.id = id;
+    button.textContent = text;
+    return button;
+  }
+
+  function buildControls() {
+    for (const preset of PRESETS) {
+      const button = makeButton(preset.id, preset.name);
+      button.addEventListener('click', function onPreset() {
+        state.presetId = preset.id;
+        state.params.alpha = preset.alpha;
+        state.params.beta = preset.beta;
+        state.params.gamma = preset.gamma;
+        setPressed(els.presets, preset.id);
+        syncSliders();
+        grow();
+      });
+      els.presets.appendChild(button);
+    }
+
+    for (const palette of PALETTES) {
+      const button = makeButton(palette.id, '');
+      button.classList.add('swatch');
+      const dots = document.createElement('span');
+      dots.className = 'dots';
+      dots.setAttribute('aria-hidden', 'true');
+      for (const stop of palette.stops.slice(0, 3)) {
+        const dot = document.createElement('i');
+        dot.style.background = 'var(' + stop + ')';
+        dots.appendChild(dot);
+      }
+      const label = document.createElement('span');
+      label.textContent = palette.name;
+      button.appendChild(dots);
+      button.appendChild(label);
+      button.addEventListener('click', function onPalette() {
+        state.paletteId = palette.id;
+        setPressed(els.palettes, palette.id);
+        render();
+      });
+      els.palettes.appendChild(button);
+    }
+
+    for (const speed of SPEEDS) {
+      const button = makeButton(speed.id, speed.name);
+      button.addEventListener('click', function onSpeed() {
+        state.speedId = speed.id;
+        setPressed(els.speeds, speed.id);
+      });
+      els.speeds.appendChild(button);
+    }
+
+    // Sliders: labels update instantly, the crystal regrows (same seed) once dragging settles.
+    let regrowTimer = 0;
+    function onSlider() {
+      state.params.alpha = Number(els.inAlpha.value);
+      state.params.beta = Number(els.inBeta.value);
+      state.params.gamma = sliderToGamma(els.inGamma.value);
+      state.params.noise = Number(els.inNoise.value);
+      state.presetId = 'custom';
+      setPressed(els.presets, 'custom');
+      syncOutputs();
+      clearTimeout(regrowTimer);
+      regrowTimer = setTimeout(function regrow() {
+        grow({ keepSeed: true });
+      }, 220);
+    }
+    for (const input of [els.inAlpha, els.inBeta, els.inGamma, els.inNoise]) {
+      input.addEventListener('input', onSlider);
+    }
+
+    els.btnNew.addEventListener('click', function onNew() {
+      grow();
+    });
+    els.btnPause.addEventListener('click', togglePause);
+    els.btnSurprise.addEventListener('click', surprise);
+  }
+
+  // Picks a random preset and nudges every parameter a little, for a new but well-behaved flake.
+  function surprise() {
+    const base = PRESETS[Math.floor(Math.random() * PRESETS.length)];
+    function jitter(value, amount, min, max) {
+      const nudged = value * (1 + (Math.random() * 2 - 1) * amount);
+      return Math.max(min, Math.min(max, nudged));
+    }
+    state.params.alpha = Number(jitter(base.alpha, 0.2, 0.1, 3).toFixed(2));
+    state.params.beta = Number(jitter(base.beta, 0.12, 0.2, 0.95).toFixed(2));
+    state.params.gamma = jitter(base.gamma, 0.5, 0.00001, 0.05);
+    state.params.noise = Number((Math.random() * 0.012).toFixed(3));
+    state.presetId = 'custom';
+    setPressed(els.presets, 'custom');
+    syncSliders();
+    grow();
+    els.name.textContent = 'Variation on ' + base.name.toLowerCase();
+  }
+
+  /* ===================== Gallery ===================== */
+
+  function loadGallery() {
+    let raw = null;
+    try {
+      raw = localStorage.getItem(STORAGE_KEY);
+    } catch (error) {
+      return [];
+    }
+    if (!raw) {
+      return [];
+    }
+    let parsed;
+    try {
+      parsed = JSON.parse(raw);
+    } catch (error) {
+      return [];
+    }
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    // Keep only well-formed entries; anything else is dropped quietly.
+    const clean = [];
+    for (const entry of parsed) {
+      if (!entry || typeof entry !== 'object') continue;
+      if (typeof entry.image !== 'string' || entry.image.indexOf('data:image/') !== 0) continue;
+      if (typeof entry.name !== 'string' || typeof entry.seed !== 'number') continue;
+      const p = entry.params;
+      if (!p || [p.alpha, p.beta, p.gamma, p.noise].some(function bad(v) { return typeof v !== 'number' || !Number.isFinite(v); })) continue;
+      if (!iceRamps[entry.paletteId]) continue;
+      clean.push(entry);
+    }
+    return clean.slice(0, GALLERY_LIMIT);
+  }
+
+  function saveGallery() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state.gallery));
+    } catch (error) {
+      // Storage may be full or blocked; the gallery still works for this visit.
+    }
+  }
+
+  function snapshotImage() {
+    const thumb = document.createElement('canvas');
+    thumb.width = 240;
+    thumb.height = 240;
+    const thumbContext = thumb.getContext('2d');
+    if (!thumbContext) {
+      return null;
+    }
+    const background = tokenRgb('--ch-midnight');
+    thumbContext.fillStyle = 'rgb(' + background.join(',') + ')';
+    thumbContext.fillRect(0, 0, 240, 240);
+    thumbContext.drawImage(els.canvas, 0, 0, 240, 240);
+    try {
+      return thumb.toDataURL('image/jpeg', 0.86);
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function addToGallery() {
+    const image = snapshotImage();
+    if (!image) {
+      return;
+    }
+    const entry = {
+      name: els.name.textContent,
+      seed: state.seed,
+      params: { alpha: state.params.alpha, beta: state.params.beta, gamma: state.params.gamma, noise: state.params.noise },
+      paletteId: state.paletteId,
+      presetId: state.presetId,
+      steps: sim.stepCount,
+      image: image,
+    };
+    state.gallery.unshift(entry);
+    if (state.gallery.length > GALLERY_LIMIT) {
+      state.gallery.length = GALLERY_LIMIT;
+    }
+    saveGallery();
+    renderGallery();
+  }
+
+  function renderGallery() {
+    els.strip.replaceChildren();
+    els.empty.hidden = state.gallery.length > 0;
+    els.btnClear.disabled = state.gallery.length === 0;
+    els.btnPrev.disabled = state.gallery.length === 0;
+    els.btnNext.disabled = state.gallery.length === 0;
+
+    state.gallery.forEach(function addThumb(entry) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'thumb';
+      button.setAttribute('aria-label', 'Grow ' + entry.name + ', flake ' + entry.seed + ', again');
+
+      const img = document.createElement('img');
+      img.src = entry.image;
+      img.alt = '';
+      const title = document.createElement('strong');
+      title.textContent = entry.name;
+      const detail = document.createElement('span');
+      detail.textContent = 'Flake ' + String(entry.seed).padStart(5, '0') + ' · α ' + entry.params.alpha.toFixed(2) + ' β ' + entry.params.beta.toFixed(2);
+
+      button.appendChild(img);
+      button.appendChild(title);
+      button.appendChild(detail);
+      button.addEventListener('click', function regrowFromGallery() {
+        state.params = { alpha: entry.params.alpha, beta: entry.params.beta, gamma: entry.params.gamma, noise: entry.params.noise };
+        state.seed = entry.seed;
+        state.paletteId = iceRamps[entry.paletteId] ? entry.paletteId : 'ice';
+        state.presetId = presetById(entry.presetId) ? entry.presetId : 'custom';
+        setPressed(els.presets, state.presetId);
+        setPressed(els.palettes, state.paletteId);
+        syncSliders();
+        grow({ keepSeed: true });
+        els.name.textContent = entry.name;
+        state.recorded = true; // it is already in the gallery
+        els.canvas.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
+      els.strip.appendChild(button);
+    });
+  }
+
+  function scrollGallery(direction) {
+    const amount = Math.max(180, els.strip.clientWidth * 0.8) * direction;
+    els.strip.scrollBy({ left: amount, behavior: 'smooth' });
+  }
+
+  els.btnPrev.addEventListener('click', function onPrev() { scrollGallery(-1); });
+  els.btnNext.addEventListener('click', function onNext() { scrollGallery(1); });
+  els.strip.addEventListener('keydown', function onStripKey(event) {
+    if (event.key === 'ArrowLeft') { event.preventDefault(); scrollGallery(-1); }
+    if (event.key === 'ArrowRight') { event.preventDefault(); scrollGallery(1); }
+  });
+  els.btnClear.addEventListener('click', function onClear() {
+    if (els.btnClear.dataset.confirm !== 'yes') {
+      els.btnClear.dataset.confirm = 'yes';
+      els.btnClear.textContent = 'Clear all?';
+      setTimeout(function resetClear() {
+        els.btnClear.dataset.confirm = '';
+        els.btnClear.textContent = 'Clear';
+      }, 3000);
+      return;
+    }
+    els.btnClear.dataset.confirm = '';
+    els.btnClear.textContent = 'Clear';
+    state.gallery = [];
+    saveGallery();
+    renderGallery();
+  });
+
+  /* ===================== Start ===================== */
+
+  buildControls();
+  setPressed(els.presets, state.presetId);
+  setPressed(els.palettes, state.paletteId);
+  setPressed(els.speeds, state.speedId);
+  syncSliders();
+  state.gallery = loadGallery();
+  renderGallery();
+  grow();
+}
+</script>
