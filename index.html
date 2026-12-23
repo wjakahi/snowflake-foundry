@@ -295,6 +295,11 @@ footer a:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; 
         <span class="label" id="speedLabel">Speed</span>
         <div class="chips" id="speeds" role="group" aria-labelledby="speedLabel"></div>
       </div>
+
+      <div class="group">
+        <span class="label" id="loopLabel">After each flake</span>
+        <div class="chips" id="loops" role="group" aria-labelledby="loopLabel"></div>
+      </div>
     </section>
   </div>
 </main>
@@ -382,6 +387,13 @@ footer a:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; 
     { id: 'instant', name: 'Instant', budget: 40 },
   ];
 
+  // What happens when a flake finishes: grow the next one after a short look, or stop.
+  const LOOP_OPTIONS = [
+    { id: 'on',  name: 'Grow the next' },
+    { id: 'off', name: 'Stop' },
+  ];
+  const LOOP_DELAY_SECONDS = 3;
+
   /* ===================== Element lookup ===================== */
 
   function byId(id) {
@@ -407,6 +419,7 @@ footer a:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; 
     presets: byId('presets'),
     palettes: byId('palettes'),
     speeds: byId('speeds'),
+    loops: byId('loops'),
     inAlpha: byId('inAlpha'),
     inBeta: byId('inBeta'),
     inGamma: byId('inGamma'),
@@ -474,6 +487,7 @@ footer a:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; 
     presetId: 'fern',
     paletteId: 'ice',
     speedId: 'brisk',
+    loopId: 'on',
     seed: 1,
     running: false,
     paused: false,
@@ -483,6 +497,7 @@ footer a:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; 
 
   if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     state.speedId = 'instant';
+    state.loopId = 'off';
   }
 
   function newSeed() {
@@ -587,6 +602,15 @@ footer a:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; 
   /* ===================== Growth loop ===================== */
 
   let frameHandle = 0;
+  let loopTimer = 0;      // pending "grow the next flake" timeout
+  let countdownTimer = 0; // ticks the "next flake in N s" status text
+
+  function cancelLoop() {
+    clearTimeout(loopTimer);
+    clearInterval(countdownTimer);
+    loopTimer = 0;
+    countdownTimer = 0;
+  }
 
   function speedBudget() {
     for (const speed of SPEEDS) {
@@ -625,6 +649,7 @@ footer a:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; 
   }
 
   function grow(options) {
+    cancelLoop();
     const keepSeed = options && options.keepSeed;
     if (!keepSeed) {
       state.seed = newSeed();
@@ -653,11 +678,50 @@ footer a:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; 
     state.running = false;
     els.btnPause.disabled = true;
     const reason = sim.stepCount >= sim.maxSteps ? 'Growth stalled' : 'Finished';
-    els.status.textContent = reason + ' after ' + sim.stepCount.toLocaleString() + ' steps';
+    const finishedText = reason + ' after ' + sim.stepCount.toLocaleString() + ' steps';
+    els.status.textContent = finishedText;
     if (!state.recorded) {
       state.recorded = true;
       addToGallery();
     }
+    if (state.loopId === 'on') {
+      scheduleNext(finishedText);
+    }
+  }
+
+  // Shows a short countdown, then grows the next flake.
+  function scheduleNext(finishedText) {
+    cancelLoop();
+    let remaining = LOOP_DELAY_SECONDS;
+    els.status.textContent = finishedText + ' · next in ' + remaining + ' s';
+    countdownTimer = setInterval(function tick() {
+      remaining -= 1;
+      if (remaining > 0) {
+        els.status.textContent = finishedText + ' · next in ' + remaining + ' s';
+      }
+    }, 1000);
+    loopTimer = setTimeout(growNextInLoop, LOOP_DELAY_SECONDS * 1000);
+  }
+
+  // On a preset, move on to the next preset; on custom settings, keep them and use a new seed.
+  function growNextInLoop() {
+    cancelLoop();
+    let currentIndex = -1;
+    for (let i = 0; i < PRESETS.length; i++) {
+      if (PRESETS[i].id === state.presetId) {
+        currentIndex = i;
+      }
+    }
+    if (currentIndex >= 0) {
+      const next = PRESETS[(currentIndex + 1) % PRESETS.length];
+      state.presetId = next.id;
+      state.params.alpha = next.alpha;
+      state.params.beta = next.beta;
+      state.params.gamma = next.gamma;
+      setPressed(els.presets, next.id);
+      syncSliders();
+    }
+    grow();
   }
 
   function togglePause() {
@@ -770,6 +834,25 @@ footer a:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; 
         setPressed(els.speeds, speed.id);
       });
       els.speeds.appendChild(button);
+    }
+
+    for (const option of LOOP_OPTIONS) {
+      const button = makeButton(option.id, option.name);
+      button.addEventListener('click', function onLoopChoice() {
+        state.loopId = option.id;
+        setPressed(els.loops, option.id);
+        if (option.id === 'off') {
+          // Stop any pending next flake and clear its countdown from the status line.
+          if (loopTimer) {
+            cancelLoop();
+            els.status.textContent = 'Finished after ' + sim.stepCount.toLocaleString() + ' steps';
+          }
+        } else if (!state.running && !loopTimer) {
+          // Turning the loop on while a finished flake is showing starts the cycle again.
+          scheduleNext('Finished after ' + sim.stepCount.toLocaleString() + ' steps');
+        }
+      });
+      els.loops.appendChild(button);
     }
 
     // Sliders: labels update instantly, the crystal regrows (same seed) once dragging settles.
@@ -975,6 +1058,7 @@ footer a:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; 
   setPressed(els.presets, state.presetId);
   setPressed(els.palettes, state.paletteId);
   setPressed(els.speeds, state.speedId);
+  setPressed(els.loops, state.loopId);
   syncSliders();
   state.gallery = loadGallery();
   renderGallery();
